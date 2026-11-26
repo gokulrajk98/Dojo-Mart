@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dojo Mart v2</title>
+<style>
+:root{--bg:#f3f5f2;--surface:#fff;--ink:#1d2a26;--muted:#5d6b66;--line:#d6ddd8;--accent:#0f6b5c;--accent-ink:#fff;--warn:#b3261e;--ok:#1b7a3d}
+@media (prefers-color-scheme:dark){:root{--bg:#121816;--surface:#1b2420;--ink:#e6efeb;--muted:#9bb0a8;--line:#2d3b35;--accent:#4cc3ac;--accent-ink:#06211b;--warn:#ff8a80;--ok:#6fdc97}}
+*{box-sizing:border-box}body{margin:0;font-family:"Trebuchet MS","Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+header{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;padding:.75rem 1.25rem;background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.brand{font-weight:800;font-size:1.3rem;color:var(--accent);text-decoration:none;margin-right:auto}
+nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}a{color:var(--accent)}
+main{max-width:1000px;margin:0 auto;padding:1.25rem}h1{font-size:1.6rem;margin:.2rem 0 1rem}h2{font-size:1.15rem}
+button,input,select{font:inherit;color:inherit}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:6px;padding:.5rem .9rem;cursor:pointer;font-weight:700;text-decoration:none;display:inline-block}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}.btn:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input,select{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:.5rem .6rem}input.invalid{border-color:var(--warn)}
+.filters{display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;margin-bottom:1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:1rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1rem;display:flex;flex-direction:column;gap:.4rem}
+.card .emoji{font-size:2.6rem}.card h3{margin:0;font-size:1.05rem}.price{font-weight:800}.tag{font-size:.8rem;color:var(--muted)}
+.oos{color:var(--warn);font-weight:700;font-size:.85rem}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1.25rem;max-width:480px;margin-bottom:1rem}
+.field{display:flex;flex-direction:column;gap:.25rem;margin-bottom:.8rem}.err{color:var(--warn);font-size:.85rem;min-height:1em}
+.row{display:flex;align-items:center;gap:.75rem;padding:.7rem 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.row .grow{flex:1}
+.qty{display:flex;align-items:center;gap:.4rem}.qty button{width:2rem;height:2rem}
+table.sum{margin-top:1rem;margin-left:auto;min-width:240px}table.sum td{padding:.2rem .5rem}table.sum td:last-child{text-align:right}
+.banner{padding:.7rem 1rem;border-radius:8px;margin-bottom:1rem;display:flex;gap:.75rem;align-items:center}
+.banner.error{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}.banner.success{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.spinner{width:34px;height:34px;border:4px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;margin:2rem auto}
+@keyframes spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.spinner{animation-duration:3s}}
+#toast{position:fixed;right:1rem;bottom:1rem;background:var(--ink);color:var(--bg);padding:.7rem 1rem;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s}#toast.show{opacity:1}
+.badge{background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:0 .5rem;font-size:.8rem;margin-left:.25rem}
+.hint{font-size:.85rem;color:var(--muted)}.pager{display:flex;gap:.75rem;align-items:center;justify-content:center;margin-top:1rem}
+table.t{width:100%;border-collapse:collapse}table.t th,table.t td{text-align:left;padding:.5rem;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="#/products" data-testid="brand">Dojo Mart</a>
+  <nav aria-label="Main"><a href="#/products" data-testid="nav-products">Products</a>
+    <a href="#/cart" data-testid="nav-cart">Cart<span class="badge" data-testid="cart-count">0</span></a>
+    <a href="#/orders" data-testid="nav-orders">Orders</a><a href="#/admin" data-testid="nav-admin" hidden>Admin</a>
+    <a href="#/help" target="_blank" rel="noopener" data-testid="nav-help">Help</a><span id="auth"></span></nav>
+</header>
+<main id="app"></main><div id="toast" role="status" aria-live="polite" data-testid="toast"></div>
+<script src="config.js"></script>
+<script>
+const API=(window.APP_CONFIG&&APP_CONFIG.API_BASE)||"", $=s=>document.querySelector(s), app=$("#app"), money=n=>"$"+Number(n).toFixed(2);
+let token=localStorage.getItem("token"), me=JSON.parse(localStorage.getItem("me")||"null"), cartCount=0, filt={q:"",category:"All",sort:"",inStock:false,page:1}, flash="";
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("show"),2200)}
+async function api(path,opt={}){
+  const r=await fetch(API+path,{method:opt.method||"GET",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:opt.body?JSON.stringify(opt.body):undefined});
+  let d=null;try{d=await r.json()}catch{}
+  if(r.status===401&&token){logout("Session expired. Please log in again.");throw{status:401,handled:true}}
+  if(!r.ok)throw{status:r.status,message:(d&&d.error)||"Request failed",details:d&&d.details};
+  return d;
+}
+function logout(msg){token=null;me=null;localStorage.removeItem("token");localStorage.removeItem("me");flash=msg||"";chrome();location.hash="#/login";if(location.hash==="#/login")route()}
+function chrome(){
+  $("#auth").innerHTML=me?`<span data-testid="user-email">${me.email}</span> <button class="btn ghost" data-testid="logout">Log out</button>`:`<a href="#/login" data-testid="nav-login">Log in</a> <a href="#/register" data-testid="nav-register">Register</a>`;
+  const lo=$("[data-testid=logout]");if(lo)lo.onclick=()=>logout("");
+  $("[data-testid=nav-admin]").hidden=!(me&&me.role==="admin");
+  if(me)api("/api/cart").then(c=>{cartCount=c.items.reduce((a,i)=>a+i.qty,0);$("[data-testid=cart-count]").textContent=cartCount}).catch(()=>{});else $("[data-testid=cart-count]").textContent=0;
+}
+const spin=()=>`<div class="spinner" role="progressbar" aria-label="Loading" data-testid="spinner"></div>`;
+function fail(e,retry){if(e.handled)return;app.innerHTML=`<div class="banner error" role="alert" data-testid="error-banner"><span>${e.message||"Network error"}</span>${retry?`<button class="btn ghost" data-testid="retry">Retry</button>`:""}</div>`;if(retry)$("[data-testid=retry]").onclick=retry}
+const needLogin=()=>{if(!me){location.hash="#/login";return true}return false};
+
+async function products(){
+  app.innerHTML=`<h1>Products</h1><div class="filters">
+   <label>Search <input type="search" data-testid="search" value="${filt.q}"></label>
+   <label>Category <select data-testid="category">${["All","Bags","Kitchen","Electronics","Home","Clothing"].map(c=>`<option ${c==filt.category?"selected":""}>${c}</option>`).join("")}</select></label>
+   <label>Sort <select data-testid="sort"><option value="">Featured</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select></label>
+   <label><input type="checkbox" data-testid="in-stock" ${filt.inStock?"checked":""}> In stock only</label></div><div id="list">${spin()}</div>`;
+  $("[data-testid=sort]").value=filt.sort;
+  const bind=(sel,ev,fn)=>$(sel)[ev]=e=>{fn(e);filt.page=1;load()};
+  let timer;$("[data-testid=search]").oninput=e=>{filt.q=e.target.value;filt.page=1;clearTimeout(timer);timer=setTimeout(load,300)};
+  bind("[data-testid=category]","onchange",e=>filt.category=e.target.value);bind("[data-testid=sort]","onchange",e=>filt.sort=e.target.value);bind("[data-testid=in-stock]","onchange",e=>filt.inStock=e.target.checked);
+  async function load(){
+    $("#list").innerHTML=spin();
+    const qs=new URLSearchParams({q:filt.q,category:filt.category,sort:filt.sort,inStock:filt.inStock,page:filt.page,limit:6});
+    try{const d=await api("/api/products?"+qs);
+      $("#list").innerHTML=d.items.length?`<div class="grid" data-testid="product-grid">${d.items.map(p=>`<article class="card" data-testid="product-card">
+        <div class="emoji" aria-hidden="true">${p.emoji}</div><h3><a href="#/product/${p.id}" data-testid="product-name">${p.name}</a></h3><span class="tag">${p.category}</span>
+        <span class="price" data-testid="product-price">${money(p.price)}</span>${p.inStock?"":'<span class="oos">Out of stock</span>'}
+        <button class="btn" data-add="${p.id}" data-testid="add-to-cart-${p.id}" ${p.inStock?"":"disabled"}>Add to cart</button></article>`).join("")}</div>
+        <div class="pager"><button class="btn ghost" data-testid="prev" ${d.page<=1?"disabled":""}>Previous</button><span data-testid="page-info">Page ${d.page} of ${d.pages}</span><button class="btn ghost" data-testid="next" ${d.page>=d.pages?"disabled":""}>Next</button></div>`
+        :`<p data-testid="empty-state">No products match. Clear the search or change the category.</p>`;
+      document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>addToCart(b.dataset.add));
+      const pv=$("[data-testid=prev]"),nx=$("[data-testid=next]");if(pv)pv.onclick=()=>{filt.page--;load()};if(nx)nx.onclick=()=>{filt.page++;load()};
+    }catch(e){fail(e,products)}
+  }
+  load();
+}
+async function addToCart(id){
+  if(!me){location.hash="#/login";return}
+  try{await api("/api/cart",{method:"POST",body:{productId:+id,qty:1}});toast("Added to cart");chrome()}catch(e){if(!e.handled)toast(e.message)}
+}
+async function product(id){
+  app.innerHTML=spin();
+  try{const p=await api("/api/products/"+id);
+    app.innerHTML=`<a href="#/products">← Back to products</a><div class="panel"><div style="font-size:4rem" aria-hidden="true">${p.emoji}</div><h1 data-testid="detail-name">${p.name}</h1>
+    <p class="tag">${p.category}</p><p class="price" data-testid="detail-price">${money(p.price)}</p>${p.inStock?"":'<p class="oos">Out of stock</p>'}
+    <button class="btn" data-testid="detail-add" ${p.inStock?"":"disabled"}>Add to cart</button></div>`;
+    $("[data-testid=detail-add]").onclick=()=>addToCart(p.id);
+  }catch(e){e.status===404?app.innerHTML=`<p data-testid="not-found">Product not found.</p>`:fail(e,()=>product(id))}
+}
+function loginView(){
+  app.innerHTML=`<h1>Log in</h1>${flash?`<div class="banner error" role="alert" data-testid="flash">${flash}</div>`:""}<form class="panel" id="lf" novalidate><div id="lerr"></div>
+   <div class="field"><label for="em">Email</label><input id="em" type="email" data-testid="email"><span class="err" data-testid="email-error"></span></div>
+   <div class="field"><label for="pw">Password</label><input id="pw" type="password" data-testid="password"><span class="err" data-testid="password-error"></span></div>
+   <button class="btn" type="submit" data-testid="login-submit">Log in</button>
+   <p class="hint">Customer: user@test.com / Test@123<br>Admin: admin@test.com / Admin@123<br>Locked: locked@test.com / Test@123</p></form>`;
+  flash="";
+  $("#lf").onsubmit=async e=>{e.preventDefault();const email=$("#em").value.trim(),password=$("#pw").value;let bad=false;
+    $("[data-testid=email-error]").textContent=email?"":(bad=true,"Email is required");$("[data-testid=password-error]").textContent=password?"":(bad=true,"Password is required");if(bad)return;
+    try{const d=await api("/api/auth/login",{method:"POST",body:{email,password}});token=d.token;me=d.user;localStorage.setItem("token",token);localStorage.setItem("me",JSON.stringify(me));chrome();location.hash="#/products"}
+    catch(er){$("#lerr").innerHTML=`<div class="banner error" role="alert" data-testid="login-error">${er.message}</div>`}};
+}
+function registerView(){
+  app.innerHTML=`<h1>Register</h1><form class="panel" id="rf" novalidate><div id="rerr"></div>
+   ${[["name","Full name","text"],["email","Email","email"],["password","Password (8+ characters)","password"]].map(([k,l,t])=>`<div class="field"><label for="r${k}">${l}</label><input id="r${k}" type="${t}" data-testid="reg-${k}"><span class="err" data-testid="reg-${k}-error"></span></div>`).join("")}
+   <button class="btn" type="submit" data-testid="register-submit">Create account</button></form>`;
+  $("#rf").onsubmit=async e=>{e.preventDefault();document.querySelectorAll("[data-testid$=-error]").forEach(x=>x.textContent="");$("#rerr").innerHTML="";
+    try{await api("/api/auth/register",{method:"POST",body:{name:$("#rname").value,email:$("#remail").value,password:$("#rpassword").value}});flash="";toast("Account created. Please log in.");location.hash="#/login"}
+    catch(er){if(er.details)Object.entries(er.details).forEach(([k,v])=>{const el=$(`[data-testid=reg-${k}-error]`);if(el)el.textContent=v});else $("#rerr").innerHTML=`<div class="banner error" role="alert" data-testid="register-error">${er.message}</div>`}};
+}
+async function cartView(){
+  if(needLogin())return;app.innerHTML=spin();
+  try{const c=await api("/api/cart");cartCount=c.items.reduce((a,i)=>a+i.qty,0);$("[data-testid=cart-count]").textContent=cartCount;
+    if(!c.items.length){app.innerHTML=`<h1>Your cart</h1><p data-testid="cart-empty">Your cart is empty. <a href="#/products">Browse products</a>.</p>`;return}
+    app.innerHTML=`<h1>Your cart</h1><div data-testid="cart-items">${c.items.map(({product:p,qty})=>`<div class="row" data-testid="cart-item"><span aria-hidden="true" style="font-size:1.8rem">${p.emoji}</span>
+     <div class="grow"><strong data-testid="item-name">${p.name}</strong><div class="tag">${money(p.price)} each</div></div>
+     <div class="qty"><button class="btn ghost" data-q="${p.id}:${qty-1}" aria-label="Decrease quantity of ${p.name}" ${qty<=1?"disabled":""}>−</button><span data-testid="item-qty">${qty}</span><button class="btn ghost" data-q="${p.id}:${qty+1}" aria-label="Increase quantity of ${p.name}" ${qty>=10?"disabled":""}>+</button></div>
+     <strong data-testid="item-total">${money(p.price*qty)}</strong><button class="btn ghost" data-rm="${p.id}" data-testid="remove-${p.id}">Remove</button></div>`).join("")}</div>
+     <div class="filters" style="margin-top:1rem"><label>Coupon <input data-testid="coupon-input" placeholder="Try SAVE10"></label><button class="btn ghost" data-testid="apply-coupon">Apply</button><span class="err" data-testid="coupon-msg">${c.coupon?"Coupon "+c.coupon+" applied":""}</span></div>
+     <table class="sum"><tr><td>Subtotal</td><td data-testid="subtotal">${money(c.subtotal)}</td></tr><tr><td>Discount</td><td data-testid="discount">−${money(c.discount)}</td></tr>
+     <tr><td>Shipping</td><td data-testid="shipping">${c.shipping?money(c.shipping):"Free"}</td></tr><tr><td>Tax (8%)</td><td data-testid="tax">${money(c.tax)}</td></tr>
+     <tr><td><strong>Total</strong></td><td data-testid="total"><strong>${money(c.total)}</strong></td></tr></table>
+     <p style="text-align:right"><button class="btn" data-testid="checkout">Proceed to checkout</button></p>`;
+    document.querySelectorAll("[data-q]").forEach(b=>b.onclick=async()=>{const[id,q]=b.dataset.q.split(":");try{await api("/api/cart/"+id,{method:"PUT",body:{qty:+q}});cartView()}catch(e){toast(e.message)}});
+    document.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{if(confirm("Remove this item from your cart?")){await api("/api/cart/"+b.dataset.rm,{method:"DELETE"});cartView()}});
+    $("[data-testid=apply-coupon]").onclick=async()=>{try{await api("/api/cart/coupon",{method:"POST",body:{code:$("[data-testid=coupon-input]").value}});cartView()}catch(e){$("[data-testid=coupon-msg]").textContent=e.message}};
+    $("[data-testid=checkout]").onclick=()=>location.hash="#/checkout";
+  }catch(e){fail(e,cartView)}
+}
+async function checkoutView(){
+  if(needLogin())return;
+  app.innerHTML=`<h1>Checkout</h1><form class="panel" id="cf" novalidate><div id="cerr"></div>
+   ${[["name","Full name"],["address","Address"],["zip","ZIP / PIN code (5–6 digits)"]].map(([k,l])=>`<div class="field"><label for="c${k}">${l}</label><input id="c${k}" data-testid="${k}"><span class="err" data-testid="${k}-error"></span></div>`).join("")}
+   <fieldset class="field"><legend>Shipping method</legend><label><input type="radio" name="ship" value="standard" checked data-testid="ship-standard"> Standard</label><label><input type="radio" name="ship" value="express" data-testid="ship-express"> Express (+$12)</label></fieldset>
+   <div class="field"><label for="cpay">Payment</label><select id="cpay" data-testid="payment"><option value="">Select…</option><option value="card">Credit card</option><option value="cod">Cash on delivery</option></select><span class="err" data-testid="payment-error"></span></div>
+   <label><input type="checkbox" id="terms" data-testid="terms"> I accept the terms</label><span class="err" data-testid="terms-error"></span>
+   <p><button class="btn" type="submit" data-testid="place-order">Place order</button></p></form>`;
+  $("#cf").onsubmit=async e=>{e.preventDefault();document.querySelectorAll("#cf .err").forEach(x=>x.textContent="");$("#cerr").innerHTML="";
+    if(!$("#terms").checked){$("[data-testid=terms-error]").textContent="You must accept the terms";return}
+    const btn=$("[data-testid=place-order]");btn.disabled=true;btn.textContent="Placing order…";
+    try{const o=await api("/api/orders",{method:"POST",body:{name:$("#cname").value,address:$("#caddress").value,zip:$("#czip").value,payment:$("#cpay").value,shipping:document.querySelector("[name=ship]:checked").value}});location.hash="#/confirmation/"+o.id}
+    catch(er){btn.disabled=false;btn.textContent="Place order";if(er.details)Object.entries(er.details).forEach(([k,v])=>{const el=$(`[data-testid=${k}-error]`);if(el)el.textContent=v});else if(!er.handled)$("#cerr").innerHTML=`<div class="banner error" role="alert" data-testid="order-error">${er.message}</div>`}};
+}
+async function confirmation(id){
+  if(needLogin())return;
+  try{const o=(await api("/api/orders")).find(x=>x.id===id);if(!o)throw{message:"Order not found"};
+    app.innerHTML=`<h1>Thank you!</h1><div class="banner success" role="status" data-testid="order-success">Your order was placed.</div><p>Order number: <strong data-testid="order-id">${o.id}</strong></p><p>Total paid: <span data-testid="order-paid">${money(o.total)}</span></p><a class="btn" href="#/orders">View orders</a>`;chrome();
+  }catch(e){fail(e)}
+}
+async function orders(){
+  if(needLogin())return;app.innerHTML=spin();
+  try{const l=await api("/api/orders");
+    app.innerHTML=`<h1>Orders</h1>${l.length?`<table class="t" data-testid="orders-table"><thead><tr><th>Order</th><th>Date</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${l.map(o=>`<tr data-testid="order-row"><td data-testid="o-id">${o.id}</td><td>${new Date(o.createdAt).toLocaleString()}</td><td>${money(o.total)}</td><td data-testid="o-status">${o.status}</td>
+     <td>${o.status==="Placed"?`<button class="btn ghost" data-cancel="${o.id}" data-testid="cancel-${o.id}">Cancel</button>`:""}</td></tr>`).join("")}</tbody></table>`:`<p data-testid="orders-empty">No orders yet.</p>`}`;
+    document.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=async()=>{try{await api(`/api/orders/${b.dataset.cancel}/cancel`,{method:"POST"});orders()}catch(e){toast(e.message)}});
+  }catch(e){fail(e,orders)}
+}
+async function admin(){
+  if(needLogin())return;if(me.role!=="admin"){app.innerHTML=`<p role="alert" data-testid="forbidden">403 – Admins only.</p>`;return}
+  app.innerHTML=spin();
+  try{const[ords,chaos,prods]=await Promise.all([api("/api/orders"),api("/api/test/chaos"),api("/api/products?limit=50")]);
+    app.innerHTML=`<h1>Admin</h1><h2>Add product</h2><form class="panel" id="pf" novalidate><div class="field"><label for="pn">Name</label><input id="pn" data-testid="p-name"><span class="err" data-testid="p-name-error"></span></div>
+     <div class="field"><label for="pc">Category</label><select id="pc" data-testid="p-category"><option value="">Select…</option><option>Bags</option><option>Kitchen</option><option>Electronics</option><option>Home</option><option>Clothing</option></select><span class="err" data-testid="p-category-error"></span></div>
+     <div class="field"><label for="pp">Price</label><input id="pp" type="number" step="0.01" data-testid="p-price"><span class="err" data-testid="p-price-error"></span></div><button class="btn" data-testid="p-save">Add product</button></form>
+     <h2>Products (${prods.total})</h2><table class="t"><tbody>${prods.items.map(p=>`<tr data-testid="admin-product"><td>${p.emoji} ${p.name}</td><td>${money(p.price)}</td><td><button class="btn ghost" data-del="${p.id}" data-testid="delete-${p.id}">Delete</button></td></tr>`).join("")}</tbody></table>
+     <h2>Orders</h2><table class="t"><tbody>${ords.map(o=>`<tr data-testid="admin-order"><td>${o.id}</td><td>${o.email}</td><td>${money(o.total)}</td><td><select data-st="${o.id}" data-testid="status-${o.id}">${["Placed","Shipped","Delivered","Cancelled"].map(s=>`<option ${s==o.status?"selected":""}>${s}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table>
+     <h2>Fault injection</h2><div class="panel"><div class="field"><label for="cd">Delay per request (ms)</label><input id="cd" type="number" value="${chaos.delayMs}" data-testid="chaos-delay"></div>
+     <div class="field"><label for="cf2">Failure rate (0 to 1)</label><input id="cf2" type="number" step="0.1" value="${chaos.failRate}" data-testid="chaos-fail"></div>
+     <button class="btn" data-testid="chaos-apply">Apply</button> <button class="btn ghost" data-testid="reset-data">Reset all data</button></div>`;
+    $("#pf").onsubmit=e=>e.preventDefault();
+    $("[data-testid=p-save]").onclick=async()=>{document.querySelectorAll("#pf .err").forEach(x=>x.textContent="");
+      try{await api("/api/admin/products",{method:"POST",body:{name:$("#pn").value,category:$("#pc").value,price:$("#pp").value}});toast("Product added");admin()}
+      catch(er){if(er.details)Object.entries(er.details).forEach(([k,v])=>{const el=$(`[data-testid=p-${k}-error]`);if(el)el.textContent=v})}};
+    document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{if(confirm("Delete this product?")){await api("/api/admin/products/"+b.dataset.del,{method:"DELETE"});admin()}});
+    document.querySelectorAll("[data-st]").forEach(s=>s.onchange=async()=>{await api("/api/admin/orders/"+s.dataset.st,{method:"PATCH",body:{status:s.value}});toast("Status updated")});
+    $("[data-testid=chaos-apply]").onclick=async()=>{await api("/api/test/chaos",{method:"POST",body:{delayMs:$("#cd").value,failRate:$("#cf2").value}});toast("Fault injection updated")};
+    $("[data-testid=reset-data]").onclick=async()=>{if(confirm("Reset all data?")){await api("/api/test/reset",{method:"POST"});logout("Data reset. Please log in again.")}};
+  }catch(e){fail(e,admin)}
+}
+function help(){app.innerHTML=`<h1>Help</h1><p>Shipping policy (embedded frame):</p><iframe title="Shipping policy" data-testid="policy-frame" style="width:100%;height:160px;border:1px solid var(--line);border-radius:8px;background:#fff" srcdoc="<body style='font-family:sans-serif'><h2 id='policy-title'>Shipping policy</h2><p>Standard shipping takes 3–5 days. Express takes 1–2 days.</p></body>"></iframe>`}
+
+function route(){
+  const h=location.hash.replace(/^#/,"")||"/products",[,r,a]=h.split("/");
+  ({products,login:loginView,register:registerView,cart:cartView,checkout:checkoutView,orders,admin,help,
+    product:()=>product(a),confirmation:()=>confirmation(a)}[r]||products)();window.scrollTo(0,0);
+}
+addEventListener("hashchange",route);chrome();route();
+</script>
+</body>
+</html>
