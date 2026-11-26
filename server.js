@@ -175,7 +175,9 @@ app.patch('/api/admin/orders/:id', auth('admin'), (req, res) => {
 });
 
 // ---- serve the frontend too (convenient for local runs)
-app.use(express.static(path.join(__dirname, '../frontend')));
+app.get('/', (_q, res) => res.sendFile(path.join(__dirname, 'index.html')));
+app.get('/index.html', (_q, res) => res.sendFile(path.join(__dirname, 'index.html')));
+app.get('/config.js', (_q, res) => res.sendFile(path.join(__dirname, 'config.js')));
 app.use('/api', (_q, res) => res.status(404).json({ error: 'Not found' }));
 
 const PORT = process.env.PORT || 3000;
